@@ -4,6 +4,7 @@ import { LoaderCircle, Lock, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Drawer } from "@/components/common/drawer";
 import { confirmAction } from "@/components/common/confirm-dialog";
+import { ExpirationPicker } from "@/components/common/expiration-picker";
 import {
   FormField,
   TextareaField,
@@ -11,6 +12,7 @@ import {
 } from "@/components/common/form-field";
 import { PasswordInput } from "@/components/common/password-input";
 import { CardScanner } from "./CardScanner";
+import { JsonEditor } from "./JsonEditor";
 import { GeneratorPanel } from "@/features/generator/GeneratorPanel";
 import { StrengthMeter } from "@/components/common/strength-meter";
 import { Button } from "@/components/ui/button";
@@ -130,13 +132,7 @@ function SecretForm({
   const [folderId, setFolderId] = useState<string | null>(
     existing ? existing.folderId : defaultFolderId,
   );
-  const [expiry, setExpiry] = useState(() => {
-    if (!existing?.expiresAt) return "";
-    const date = new Date(existing.expiresAt);
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  });
+  const [expiry, setExpiry] = useState<string | null>(existing?.expiresAt ?? null);
   const jsonFileInput = useRef<HTMLInputElement>(null);
   const template = TEMPLATES[type];
   const { formRef, errors, validate, clear } = useFormErrors<string>();
@@ -176,7 +172,7 @@ function SecretForm({
       expiry:
         !expiry || Number.isFinite(Date.parse(expiry))
           ? null
-          : "Choose a valid expiry date and time.",
+          : "Choose a valid expiration date.",
     };
     for (const f of template.fields) {
       const value = getField(data, f.key) ?? "";
@@ -215,7 +211,7 @@ function SecretForm({
       type,
       data: cleanPayload(payload),
       folderId,
-      expiresAt: expiry ? new Date(expiry).toISOString() : null,
+      expiresAt: expiry,
     });
     toast.success(existing ? "Changes saved" : `${template.label} saved`, {
       description: existing
@@ -324,15 +320,25 @@ function SecretForm({
         </div>
       )}
 
-      {template.fields.map((field) => (
-        <FieldInput
-          key={field.key}
-          field={field}
-          value={getField(data, field.key) ?? ""}
-          error={errors[field.key]}
-          onChange={update(field.key)}
-        />
-      ))}
+      {template.fields.map((field) =>
+        type === "JSON" && field.key === "json" ? (
+          <FormField key={field.key} id={`${formId}-json`} label={field.label} error={errors[field.key]}>
+            <JsonEditor
+              value={getField(data, field.key) ?? ""}
+              onChange={update(field.key)}
+              label="JSON data editor"
+            />
+          </FormField>
+        ) : (
+          <FieldInput
+            key={field.key}
+            field={field}
+            value={getField(data, field.key) ?? ""}
+            error={errors[field.key]}
+            onChange={update(field.key)}
+          />
+        ),
+      )}
 
       <TextareaField
         label={template.notesLabel}
@@ -340,17 +346,17 @@ function SecretForm({
         value={data.notes ?? ""}
         onChange={(e) => setData((d) => ({ ...d, notes: e.target.value }))}
       />
-      <TextField
-        label="Item expiry (your local time)"
-        type="datetime-local"
-        value={expiry}
-        error={errors.expiry}
-        onChange={(event) => {
-          setExpiry(event.target.value);
-          clear("expiry");
-        }}
-        hint="Optional. The expiry date is stored as scheduling metadata. Reminder emails go to the owner; names and passwords remain encrypted. Changing a password does not automatically update its expiry."
-      />
+      <FormField id={`${formId}-expiry`} label="Expiration date">
+        <ExpirationPicker
+          id={`${formId}-expiry`}
+          value={expiry}
+          error={errors.expiry}
+          onChange={(value) => {
+            setExpiry(value);
+            clear("expiry");
+          }}
+        />
+      </FormField>
 
       <FormField id={`${formId}-folder`} label="Folder">
         <Select

@@ -2,7 +2,7 @@ import pytest
 from fastapi import BackgroundTasks, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.core.errors import AppError, error_response, register_error_handlers
 from app.utils.validation.json_validator import ApiJSONResponse, JsonResponse
@@ -133,3 +133,64 @@ def test_user_helper_encodes_validation_without_sensitive_context():
     result = JsonResponse.validation_error(error.value)
     assert result.status_code == 422
     assert b"private-value" not in result.body
+
+
+def test_health_reports_safe_database_failure_reason(client, monkeypatch):
+    def fail(*args):
+        raise OperationalError(
+            "SELECT 1", {}, Exception('password authentication failed for user "secret-user"')
+        )
+
+    monkeypatch.setattr("app.api.health.text", fail)
+    response = client.get("/api/health")
+    assert response.status_code == 503
+    assert response.json()["data"]["dbError"] == "auth_failed"
+    assert "secret-user" not in response.text
+
+
+def test_unexpected_and_database_errors_return_reference():
+    app = FastAPI(default_response_class=ApiJSONResponse)
+    register_error_handlers(app)
+
+    @app.get("/boom")
+    def boom():
+        raise RuntimeError("internal detail")
+
+    @app.get("/db-down")
+    def db_down():
+        raise OperationalError("SELECT 1", {}, Exception("could not translate host name db.internal"))
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        boom_body = client.get("/boom").json()
+        assert boom_body["data"]["code"] == "INTERNAL"
+        reference = boom_body["data"]["reference"]
+        assert len(reference) == 8 and reference in boom_body["message"]
+
+        down = client.get("/db-down")
+        assert down.status_code == 503
+        assert down.json()["data"]["code"] == "DATABASE_UNAVAILABLE"
+        assert "db.internal" not in down.text
+
+
+def test_production_internal_error_hides_exception_text(monkeypatch):
+    from app.core import errors
+
+    monkeypatch.setattr(errors, "get_settings", lambda: type("S", (), {"is_production": True})())
+    app = FastAPI(default_response_class=ApiJSONResponse)
+    register_error_handlers(app)
+
+    @app.get("/boom")
+    def boom():
+        raise RuntimeError("internal detail")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/boom")
+    assert response.status_code == 500 and "internal detail" not in response.text
+
+
+def test_transaction_pooler_disables_prepared_statements():
+    from app.db.session import _engine_options
+
+    pooled = _engine_options("postgresql+psycopg://u:p@pooler.example.com:6543/postgres")
+    assert pooled["connect_args"] == {"prepare_threshold": None}
+    assert _engine_options("postgresql+psycopg://u:p@db.example.com:5432/postgres") == {"pool_pre_ping": True}

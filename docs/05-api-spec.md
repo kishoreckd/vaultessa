@@ -24,7 +24,13 @@ Validation errors never echo submitted values. `data.code` remains machine reada
 so UI actions, toasts and SDK callers can distinguish errors.
 
 Codes: `VALIDATION_ERROR` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404,
-`CONFLICT` 409, `RATE_LIMITED` 429, `INTERNAL` 500.
+`CONFLICT` 409, `RATE_LIMITED` 429, `INTERNAL` 500, `DATABASE_UNAVAILABLE` 503.
+
+`INTERNAL` and `DATABASE_UNAVAILABLE` include `data.reference` (8 hex chars, also shown in the
+message); the server log line for that failure carries `ref=<reference>` and the traceback. Outside
+production `INTERNAL` also includes `data.debug` (exception type and message). `GET /api/health`
+adds `dbError` when the database is unreachable: `auth_failed`, `host_not_found`,
+`connection_refused`, `timeout`, `ssl`, `connection_failed` or `query_failed`.
 
 ## Health
 | Method | Path | Notes |

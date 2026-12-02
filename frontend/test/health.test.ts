@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { type Permission } from '../src/api/sharing/types';
 import { analyzeHealth } from '../src/features/security/passwordHealth';
 import { cleanPayload, getField, setField, TEMPLATES } from '../src/features/vault/secretTemplates';
+import { isSensitiveJsonKey } from '../src/features/vault/JsonSecretViewer';
 import type { DecryptedItem } from '../src/features/vault/vaultTypes';
 
 beforeAll(() => loadStrengthEstimator());
@@ -149,5 +150,13 @@ describe('secret templates', () => {
       '1 top-level key',
     );
     expect(TEMPLATES.JSON.subtitle({ name: 'Config', fields: { json: '[1,2]' } })).toBe('2 array items');
+  });
+
+  it('recognizes common JSON credential keys without masking ordinary values', () => {
+    expect(isSensitiveJsonKey('clientSecret')).toBe(true);
+    expect(isSensitiveJsonKey('API_KEY')).toBe(true);
+    expect(isSensitiveJsonKey('refresh-token')).toBe(true);
+    expect(isSensitiveJsonKey('tenantId')).toBe(false);
+    expect(isSensitiveJsonKey('activeDirectoryEndpointUrl')).toBe(false);
   });
 });

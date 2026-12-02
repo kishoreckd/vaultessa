@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.core.deps import DbSession
-from app.core.errors import AppError
+from app.core.errors import AppError, classify_db_error, logger
 from app.core.rate_limit import auth_limit
 from app.db.models.email_outbox_model import EmailOutbox
 from app.services import email_outbox_service
@@ -144,8 +144,10 @@ def health(db: DbSession):
         started = perf_counter()
         db.execute(text("SELECT 1"))
         data["databaseLatencyMs"] = round((perf_counter() - started) * 1000, 2)
-    except SQLAlchemyError:
-        data.update(code="SERVICE_UNAVAILABLE", status="degraded", db="unreachable")
+    except SQLAlchemyError as exc:
+        reason = classify_db_error(exc)
+        logger.error("health check: database unreachable reason=%s", reason, exc_info=exc)
+        data.update(code="SERVICE_UNAVAILABLE", status="degraded", db="unreachable", dbError=reason)
         return JsonResponse.error(
             "Database unavailable",
             data,

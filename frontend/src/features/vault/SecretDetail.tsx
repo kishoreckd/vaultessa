@@ -32,6 +32,7 @@ import { ISSUE_COPY, type ItemHealth } from '../security/passwordHealth';
 import type { LinkInsight } from '../shares/hooks';
 import { ShareLinkDrawer } from '../shares/ShareLinkDrawer';
 import { SharingSummary } from './SharingFlags';
+import { JsonSecretViewer } from './JsonSecretViewer';
 import { useDeleteSecret, useHistory, useLeaveShare, useToggleFavorite } from './hooks';
 import { ItemAvatar } from './ItemAvatar';
 import { ShareUsersDrawer } from './ShareDialog';
@@ -62,7 +63,7 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
   const canSeeSecrets = can(item, 'VIEW');
   const canManage = can(item, 'MANAGE') && !item.decryptFailed;
   const { data } = item;
-  const filled = template.fields.filter((f) => getField(data, f.key));
+  const filled = template.fields.filter((f) => f.key !== 'json' && getField(data, f.key));
   const jsonValue = item.type === 'JSON' ? getField(data, 'json') : undefined;
 
   function downloadJson() {
@@ -72,8 +73,10 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
     const filename = data.name.trim().replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'vaultessa-secret';
     link.href = blobUrl;
     link.download = `${filename}.json`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(blobUrl);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
     toast.success('JSON downloaded');
   }
 
@@ -143,7 +146,7 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
       )}
 
       {item.isOwner && <SharingSummary item={item} links={links} />}
-      {item.expiresAt && <p className="border-b px-6 py-3 text-sm"><strong>{Date.parse(item.expiresAt) <= Date.now() ? 'Item expired' : 'Item expires'}</strong> {new Date(item.expiresAt).toLocaleString()}{item.isOwner && '. Expiry reminders follow your email preferences.'}</p>}
+      {item.expiresAt && <p className="border-b px-6 py-3 text-sm"><strong>{Date.parse(item.expiresAt) <= Date.now() ? 'Item expired' : 'Item expires'}</strong> {new Date(item.expiresAt).toLocaleDateString(undefined, { dateStyle: 'long' })}{item.isOwner && '. Expiry reminders follow your email preferences.'}</p>}
 
       {health && health.issues.length > 0 && (
         <ul className="grid gap-1 border-b bg-warning/10 px-6 py-3 text-sm">
@@ -167,6 +170,18 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
           </Alert>
         ) : (
           <dl className="grid gap-1">
+            {jsonValue && canSeeSecrets && (
+              <Row label="JSON data">
+                <JsonSecretViewer value={jsonValue} />
+              </Row>
+            )}
+            {jsonValue && !canSeeSecrets && (
+              <Row label="JSON data">
+                <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Lock className="size-3.5" /> Hidden â€” login-only access
+                </span>
+              </Row>
+            )}
             {filled.map((field) => (
               <FieldRow
                 key={field.key}
@@ -209,9 +224,14 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
           </Button>
         )}
         {jsonValue && canSeeSecrets && (
-          <Button variant="outline" onClick={downloadJson}>
-            <Download /> Download JSON
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => copy(jsonValue, 'JSON')}>
+              <Copy /> Copy JSON
+            </Button>
+            <Button variant="outline" onClick={downloadJson}>
+              <Download /> Download JSON
+            </Button>
+          </>
         )}
         {!item.inheritedFolderId && <Button variant="destructive" className="ml-auto min-h-11" disabled={remove.isPending || leave.isPending} onClick={item.isOwner ? onDelete : onLeave}>
           {remove.isPending || leave.isPending ? <LoaderCircle className="animate-spin" /> : <Trash2 />} {remove.isPending ? 'Moving to Trash...' : leave.isPending ? 'Removing...' : item.isOwner ? 'Move to Trash' : 'Remove'}

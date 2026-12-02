@@ -331,6 +331,7 @@ export const TEMPLATES: Record<SecretType, Template> = {
       {
         key: "json",
         label: "JSON data",
+        secret: true,
         multiline: true,
         mono: true,
         placeholder: '{\n  "key": "value"\n}',

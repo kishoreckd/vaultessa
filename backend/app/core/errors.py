@@ -1,14 +1,23 @@
 import logging
+import secrets
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.config import get_settings
 from app.utils.validation.json_validator import JsonResponse
 
 logger = logging.getLogger("vaultessa")
+if not logger.handlers:
+    # Hosts like Vercel only show stdout/stderr; make sure tracebacks actually reach them.
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
 
 CODE_FOR_STATUS = {
     400: "VALIDATION_ERROR",
@@ -68,8 +77,8 @@ def error_response(exc: AppError, background: BackgroundTasks | None = None) -> 
     )
 
 
-def error_body(code: str, message: str, details: list | None = None) -> dict:
-    error: dict = {"code": code, "message": message}
+def error_body(code: str, message: str, details: list | None = None, **extra: str) -> dict:
+    error: dict = {"code": code, "message": message, **extra}
     if details is not None:
         error["details"] = details
     return JsonResponse.body(
@@ -112,7 +121,74 @@ def register_error_handlers(app: FastAPI) -> None:
             **error_body(code, message), status_code=exc.status_code, headers=exc.headers
         )
 
+    @app.exception_handler(SQLAlchemyError)
+    async def handle_database(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+        reference = secrets.token_hex(4)
+        reason = classify_db_error(exc)
+        # Traceback goes to the server log only; the client gets a safe reason and a reference to search for.
+        logger.error(
+            "database error ref=%s reason=%s on %s %s",
+            reference,
+            reason,
+            request.method,
+            request.url.path,
+            exc_info=exc,
+        )
+        if reason in DB_CONNECTION_REASONS:
+            return JsonResponse.create(
+                **error_body(
+                    "DATABASE_UNAVAILABLE",
+                    f"Can't reach the vault database right now. Try again shortly. (ref {reference})",
+                    reference=reference,
+                ),
+                status_code=503,
+            )
+        return _internal_error(reference, exc)
+
     @app.exception_handler(Exception)
     async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("unhandled error on %s %s", request.method, request.url.path)
-        return JsonResponse.create(**error_body("INTERNAL", "Something went wrong"), status_code=500)
+        reference = secrets.token_hex(4)
+        logger.error(
+            "unhandled error ref=%s on %s %s", reference, request.method, request.url.path, exc_info=exc
+        )
+        return _internal_error(reference, exc)
+
+
+def _internal_error(reference: str, exc: Exception) -> JSONResponse:
+    extra: dict = {"reference": reference}
+    if not get_settings().is_production:
+        # Local/test only: production never echoes exception text, which can contain SQL or hostnames.
+        extra["debug"] = f"{type(exc).__name__}: {str(exc)[:500]}"
+    return JsonResponse.create(
+        **error_body("INTERNAL", f"Something went wrong (ref {reference})", **extra), status_code=500
+    )
+
+
+DB_CONNECTION_REASONS = frozenset(
+    {"auth_failed", "host_not_found", "connection_refused", "timeout", "ssl", "connection_failed"}
+)
+
+# Matched against the driver's message; only the resulting label ever leaves the server.
+_DB_REASON_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("auth_failed", ("password authentication failed", "tenant or user not found", "no pg_hba.conf")),
+    (
+        "host_not_found",
+        ("could not translate host name", "name or service not known", "nodename nor servname"),
+    ),
+    ("connection_refused", ("connection refused",)),
+    ("timeout", ("timeout expired", "timed out", "canceling statement due to statement timeout")),
+    ("ssl", ("ssl",)),
+    ("prepared_statement", ("prepared statement",)),
+    ("missing_table", ("does not exist",)),
+)
+
+
+def classify_db_error(exc: BaseException) -> str:
+    """Map a database exception to a safe, coarse reason label (no hosts, users or SQL)."""
+    text = str(getattr(exc, "orig", None) or exc).lower()
+    for reason, needles in _DB_REASON_PATTERNS:
+        if any(needle in text for needle in needles):
+            return reason
+    if isinstance(exc, OperationalError | InterfaceError):
+        return "connection_failed"
+    return "query_failed"
