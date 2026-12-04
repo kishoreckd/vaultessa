@@ -6,7 +6,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StrengthMeter } from '@/components/common/strength-meter';
 import { useClipboard } from '@/hooks/useClipboard';
-import { generatePassword, generatePassphrase, passphraseStrength, estimateStrength } from '@/lib/crypto';
+import {
+  FROM_WORDS_MAX_BASE,
+  estimateStrength,
+  generateFromWords,
+  generatePassphrase,
+  generatePassword,
+  passphraseStrength,
+} from '@/lib/crypto';
 
 const GROUPS = [
   ['A–Z', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'],
@@ -30,6 +37,10 @@ export function GeneratorPanel({ onUse }: { onUse?: (value: string) => void }) {
   const [separator, setSeparator] = useState('-');
   const [groups, setGroups] = useState<number[]>([0, 1, 2, 3]);
   const [avoid, setAvoid] = useState(false);
+  const [base, setBase] = useState('');
+  const [extra, setExtra] = useState(12);
+  const [swap, setSwap] = useState(false);
+  const [wordsStrength, setWordsStrength] = useState<ReturnType<typeof generateFromWords>['strength']>();
   const [value, setValue] = useState(() =>
     generatePassword({
       length: 20,
@@ -49,6 +60,7 @@ export function GeneratorPanel({ onUse }: { onUse?: (value: string) => void }) {
     selected = groups,
     ambiguous = avoid,
   ) => {
+    if (kind === 'words') return generateWords(base, extra, swap, ambiguous);
     setValue(
       kind === 'passphrase'
         ? generatePassphrase(words, sep)
@@ -63,6 +75,26 @@ export function GeneratorPanel({ onUse }: { onUse?: (value: string) => void }) {
           }),
     );
   };
+  const generateWords = (text: string, add: number, swapLetters: boolean, ambiguous: boolean) => {
+    if (!text.trim()) {
+      setValue('');
+      setWordsStrength(undefined);
+      return;
+    }
+    const result = generateFromWords(text, {
+      extra: add,
+      swapLetters,
+      avoidAmbiguous: ambiguous,
+    });
+    setValue(result.value);
+    setWordsStrength(result.strength);
+  };
+  const strength =
+    mode === 'passphrase'
+      ? passphraseStrength(count)
+      : mode === 'words'
+        ? wordsStrength
+        : estimateStrength(value);
   return (
     <div className="grid gap-4">
       <Tabs
@@ -75,16 +107,79 @@ export function GeneratorPanel({ onUse }: { onUse?: (value: string) => void }) {
         <TabsList>
           <TabsTrigger value="password">Password</TabsTrigger>
           <TabsTrigger value="passphrase">Passphrase</TabsTrigger>
+          <TabsTrigger value="words">My words</TabsTrigger>
         </TabsList>
       </Tabs>
       <output
         aria-label="Generated password"
         className="break-all rounded-lg border bg-muted/40 p-3 font-mono"
       >
-        {value}
+        {value || <span className="font-sans text-muted-foreground">Type your words below to start.</span>}
       </output>
-      <StrengthMeter strength={mode === 'passphrase' ? passphraseStrength(count) : estimateStrength(value)} />
-      {mode === 'password' ? (
+      {strength && <StrengthMeter strength={strength} />}
+      {mode === 'words' ? (
+        <>
+          <label htmlFor={`${id}-base`} className="text-sm font-medium">
+            Start with something you'll remember
+          </label>
+          <Input
+            id={`${id}-base`}
+            className="font-mono"
+            placeholder="e.g. Kishore-cxo"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={FROM_WORDS_MAX_BASE}
+            value={base}
+            aria-describedby={`${id}-base-hint`}
+            onChange={(e) => {
+              setBase(e.target.value);
+              generateWords(e.target.value, extra, swap, avoid);
+            }}
+          />
+          <p id={`${id}-base-hint`} className="text-xs text-muted-foreground">
+            Vaultessa adds random characters so it's hard to guess. Names and words are easy to guess on their
+            own, so the strength shown counts only the random part.
+          </p>
+          <label htmlFor={`${id}-extra`} className="text-sm font-medium">
+            Random characters added: {extra}
+          </label>
+          <input
+            id={`${id}-extra`}
+            className="w-full accent-primary"
+            type="range"
+            min={8}
+            max={32}
+            value={extra}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setExtra(n);
+              generateWords(base, n, swap, avoid);
+            }}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={swap}
+              onChange={(e) => {
+                setSwap(e.target.checked);
+                generateWords(base, extra, e.target.checked, avoid);
+              }}
+            />{' '}
+            Swap some letters for symbols (a → @, s → $)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={avoid}
+              onChange={(e) => {
+                setAvoid(e.target.checked);
+                generateWords(base, extra, swap, e.target.checked);
+              }}
+            />{' '}
+            Avoid look-alike characters
+          </label>
+        </>
+      ) : mode === 'password' ? (
         <>
           <label htmlFor={`${id}-length`} className="text-sm font-medium">
             Length: {length} characters
@@ -177,13 +272,15 @@ export function GeneratorPanel({ onUse }: { onUse?: (value: string) => void }) {
                 generate(mode, length, count, value);
               }}
             >
-              <SelectTrigger className="w-full" aria-label="Separator"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full" aria-label="Separator">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-              {['-', ' ', '.', '_'].map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s === ' ' ? 'Space' : s}
-                </SelectItem>
-              ))}
+                {['-', ' ', '.', '_'].map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s === ' ' ? 'Space' : s}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </label>
@@ -193,14 +290,19 @@ export function GeneratorPanel({ onUse }: { onUse?: (value: string) => void }) {
         </>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={() => generate()}>
+        <Button type="button" variant="outline" disabled={!value} onClick={() => generate()}>
           Regenerate
         </Button>
-        <Button type="button" variant="outline" onClick={() => void copy(value, 'Password')}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!value}
+          onClick={() => void copy(value, 'Password')}
+        >
           Copy
         </Button>
         {onUse && (
-          <Button type="button" onClick={() => onUse(value)}>
+          <Button type="button" disabled={!value} onClick={() => onUse(value)}>
             Use this password
           </Button>
         )}
