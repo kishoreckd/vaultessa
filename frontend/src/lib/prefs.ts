@@ -9,6 +9,8 @@ export const CLIPBOARD_OPTIONS = [10, 30, 60, 0] as const; // seconds, 0 = never
 type Prefs = {
   autoLockMinutes: number;
   clipboardClearSeconds: number;
+  /** Width in px of right-side drawers after the user drags them; null = default size. */
+  drawerWidth: number | null;
   set: (patch: Partial<Omit<Prefs, 'set'>>) => void;
 };
 
@@ -17,6 +19,7 @@ export const usePrefs = create<Prefs>()(
     (set) => ({
       autoLockMinutes: 360,
       clipboardClearSeconds: 30,
+      drawerWidth: null,
       set: (patch) => set(patch),
     }),
     {

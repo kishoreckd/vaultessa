@@ -12,7 +12,15 @@ export type SecretPayload = {
   url?: string;
   notes?: string;
   fields?: Record<string, string>;
+  /** User-defined extra fields, in the order they were added. Encrypted with the rest of the payload. */
+  customFields?: CustomField[];
 };
+
+export type CustomField = { label: string; value: string; hidden?: boolean };
+
+export const MAX_CUSTOM_FIELDS = 50;
+export const MAX_CUSTOM_LABEL = 100;
+export const MAX_CUSTOM_VALUE = 10_000;
 
 export type DecryptedItem = VaultItem & { data: SecretPayload; decryptFailed: boolean };
 

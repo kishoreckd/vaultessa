@@ -3,7 +3,7 @@ import { externalSharesApi } from '@/api/sharing/api';
 import { type ExternalShare } from '@/api/sharing/types';
 import { decryptJson, encryptJson, sealSend } from '@/lib/crypto';
 import { requireKeys } from '@/stores/session';
-import { getField, TEMPLATES } from '../vault/secretTemplates';
+import { customFieldDefs, getField, TEMPLATES } from '../vault/secretTemplates';
 import type { DecryptedItem, DecryptedFolder } from '../vault/vaultTypes';
 
 export const linkKeys = {
@@ -48,6 +48,8 @@ export function shareableFields(item: DecryptedItem) {
       value: getField(item.data, f.key),
     }))
     .filter((f): f is typeof f & { value: string } => !!f.value);
+  for (const f of customFieldDefs(item.data))
+    list.push({ key: f.key, label: f.label, secret: f.secret, mono: f.mono, multiline: f.multiline, value: f.value });
   if (item.data.notes)
     list.push({
       key: 'notes',
@@ -313,16 +315,67 @@ export const DURATIONS = [
   { value: '24h', label: '24 hours', ms: 86_400_000 },
   { value: '7d', label: '7 days', ms: 7 * 86_400_000 },
   { value: '30d', label: '30 days', ms: 30 * 86_400_000 },
+  { value: '90d', label: '90 days (maximum)', ms: 90 * 86_400_000 },
+  { value: 'custom', label: 'Custom date and time…', ms: 0 },
 ] as const;
 export type DurationValue = (typeof DURATIONS)[number]['value'];
+
+/** Matches the server's EXTERNAL_SHARE_MAX_LIFETIME_DAYS. */
+export const MAX_LINK_DAYS = 90;
+// The server measures the limit from its own clock; stay a little inside it so clock drift can't reject a link.
+const CLOCK_MARGIN_MS = 10 * 60_000;
+const MAX_LINK_MS = MAX_LINK_DAYS * 86_400_000 - CLOCK_MARGIN_MS;
 
 export const VIEW_LIMITS = ['unlimited', '3', '5', '10'] as const;
 export type ViewLimit = (typeof VIEW_LIMITS)[number];
 export type LinkMode = 'once' | 'period';
 
-export function timingFor(mode: LinkMode, duration: DurationValue, viewLimit: ViewLimit): LinkTiming {
+export type LinkTimingValue = {
+  mode: LinkMode;
+  duration: DurationValue;
+  viewLimit: ViewLimit;
+  /** Local date-time ("YYYY-MM-DDTHH:mm") used when duration is "custom". */
+  customExpiry?: string;
+};
+
+/** Formats a Date for an <input type="datetime-local"> in the user's own time zone. */
+export function toLocalInputValue(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function latestLinkExpiry(now = Date.now()) {
+  return new Date(now + MAX_LINK_MS);
+}
+
+function expiryFor(value: LinkTimingValue, now: number): Date | null {
+  if (value.duration !== 'custom')
+    return new Date(now + Math.min(DURATIONS.find((d) => d.value === value.duration)!.ms, MAX_LINK_MS));
+  const date = value.customExpiry ? new Date(value.customExpiry) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
+
+/** User-facing problem with the chosen expiry, or null when it can be used. */
+export function timingError(value: LinkTimingValue, now = Date.now()): string | null {
+  const expiry = expiryFor(value, now);
+  if (!expiry) return 'Choose the date and time the link expires.';
+  if (expiry.getTime() <= now + 60_000) return 'Choose a time at least a few minutes from now.';
+  if (expiry.getTime() > now + MAX_LINK_MS) return `Links can last up to ${MAX_LINK_DAYS} days.`;
+  return null;
+}
+
+export function timingFor(value: LinkTimingValue, now = Date.now()): LinkTiming {
+  const problem = timingError(value, now);
+  if (problem) throw new Error(problem);
   return {
-    expiresAt: new Date(Date.now() + DURATIONS.find((d) => d.value === duration)!.ms),
-    maxViews: mode === 'once' ? 1 : viewLimit === 'unlimited' ? null : Number(viewLimit),
+    expiresAt: expiryFor(value, now)!,
+    maxViews: value.mode === 'once' ? 1 : value.viewLimit === 'unlimited' ? null : Number(value.viewLimit),
   };
+}
+
+/** Short phrase for toasts, e.g. "for 7 days" or "until 12 Dec 2026, 18:00". */
+export function timingSummary(value: LinkTimingValue) {
+  if (value.duration !== 'custom')
+    return `for ${DURATIONS.find((d) => d.value === value.duration)!.label.replace(' (maximum)', '')}`;
+  const date = value.customExpiry ? new Date(value.customExpiry) : null;
+  return date ? `until ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : '';
 }

@@ -1,13 +1,24 @@
 import { useId } from 'react';
 import { Clock, Eye } from 'lucide-react';
-import { FormField } from '@/components/common/form-field';
+import { FormField, describedBy } from '@/components/common/form-field';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { DURATIONS, VIEW_LIMITS, type DurationValue, type LinkMode, type ViewLimit } from './hooks';
+import {
+  DURATIONS,
+  VIEW_LIMITS,
+  latestLinkExpiry,
+  timingError,
+  toLocalInputValue,
+  type DurationValue,
+  type LinkMode,
+  type LinkTimingValue,
+  type ViewLimit,
+} from './hooks';
 
-export type LinkTimingValue = { mode: LinkMode; duration: DurationValue; viewLimit: ViewLimit };
+export type { LinkTimingValue };
 
 export const DEFAULT_TIMING: LinkTimingValue = { mode: 'once', duration: '24h', viewLimit: 'unlimited' };
 
@@ -21,6 +32,9 @@ export function LinkTimingFields({
 }) {
   const id = useId();
   const set = (patch: Partial<LinkTimingValue>) => onChange({ ...value, ...patch });
+  const custom = value.duration === 'custom';
+  const customError = custom ? timingError(value) : null;
+  const customHint = `In your time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone}). Up to 90 days from now.`;
 
   return (
     <div className="grid gap-3">
@@ -58,7 +72,19 @@ export function LinkTimingFields({
           id={`${id}-duration`}
           label={value.mode === 'once' ? 'Must be opened within' : 'Available for'}
         >
-          <Select value={value.duration} onValueChange={(v) => set({ duration: v as DurationValue })}>
+          <Select
+            value={value.duration}
+            onValueChange={(v) =>
+              set({
+                duration: v as DurationValue,
+                // Start the custom field one week out so it's never empty or in the past.
+                customExpiry:
+                  v === 'custom' && !value.customExpiry
+                    ? toLocalInputValue(new Date(Date.now() + 7 * 86_400_000))
+                    : value.customExpiry,
+              })
+            }
+          >
             <SelectTrigger id={`${id}-duration`} className="min-h-11 w-full">
               <SelectValue />
             </SelectTrigger>
@@ -88,6 +114,27 @@ export function LinkTimingFields({
           </FormField>
         )}
       </div>
+      {custom && (
+        <FormField
+          id={`${id}-custom`}
+          label={value.mode === 'once' ? 'Must be opened by' : 'Expires on'}
+          hint={customHint}
+          error={customError}
+          required
+        >
+          <Input
+            id={`${id}-custom`}
+            type="datetime-local"
+            className="min-h-11 sm:w-72"
+            min={toLocalInputValue(new Date())}
+            max={toLocalInputValue(latestLinkExpiry())}
+            value={value.customExpiry ?? ''}
+            aria-invalid={!!customError}
+            aria-describedby={describedBy(`${id}-custom`, customError, customHint)}
+            onChange={(e) => set({ customExpiry: e.target.value })}
+          />
+        </FormField>
+      )}
     </div>
   );
 }

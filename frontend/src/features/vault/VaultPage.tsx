@@ -103,6 +103,8 @@ function matchesSearch(item: DecryptedItem, query: string) {
     item.data.url,
     subtitle(item),
     item.owner.name,
+    // Field names and non-hidden values; hidden values stay out of search like passwords.
+    ...(item.data.customFields ?? []).flatMap((f) => (f.hidden ? [f.label] : [f.label, f.value])),
   ].some((v) => v?.toLowerCase().includes(q));
 }
 

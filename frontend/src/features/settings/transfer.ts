@@ -1,5 +1,11 @@
 import { SECRET_TYPES, type SecretType } from '@/api/vault/types';
-import type { SecretPayload } from '../vault/vaultTypes';
+import {
+  MAX_CUSTOM_FIELDS,
+  MAX_CUSTOM_LABEL,
+  MAX_CUSTOM_VALUE,
+  type CustomField,
+  type SecretPayload,
+} from '../vault/vaultTypes';
 
 export type ImportItem = { type: SecretType; data: SecretPayload; expiresAt?: string | null };
 
@@ -90,6 +96,29 @@ export function validateImport(value: unknown): ImportItem[] {
       )
         throw new Error('Invalid custom fields');
       data.fields = Object.fromEntries(entries) as Record<string, string>;
+    }
+    if (item.data.customFields !== undefined) {
+      const custom: unknown = item.data.customFields;
+      if (
+        !Array.isArray(custom) ||
+        custom.length > MAX_CUSTOM_FIELDS ||
+        custom.some(
+          (f) =>
+            !f ||
+            typeof f !== 'object' ||
+            typeof f.label !== 'string' ||
+            f.label.length > MAX_CUSTOM_LABEL ||
+            typeof f.value !== 'string' ||
+            f.value.length > MAX_CUSTOM_VALUE ||
+            (f.hidden !== undefined && typeof f.hidden !== 'boolean'),
+        )
+      )
+        throw new Error('Invalid custom fields');
+      data.customFields = custom.map((f: CustomField) => ({
+        label: f.label,
+        value: f.value,
+        ...(f.hidden ? { hidden: true } : {}),
+      }));
     }
     const expiresAt = item.expiresAt;
     if (expiresAt !== undefined && expiresAt !== null && (typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt)))) throw new Error('Invalid item expiry');

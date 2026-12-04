@@ -13,6 +13,7 @@ import {
 import { PasswordInput } from "@/components/common/password-input";
 import { CardScanner } from "./CardScanner";
 import { JsonEditor } from "./JsonEditor";
+import { CustomFieldsEditor, customFieldErrors } from "./CustomFieldsEditor";
 import { GeneratorPanel } from "@/features/generator/GeneratorPanel";
 import { StrengthMeter } from "@/components/common/strength-meter";
 import { Button } from "@/components/ui/button";
@@ -161,7 +162,7 @@ function SecretForm({
       clear("name");
       toast.success("JSON file loaded", { description: "Review the values, then save the item." });
     } catch {
-      toast.error("Couldnâ€™t read this JSON file", { description: "Choose a valid .json file." });
+      toast.error("Couldn’t read this JSON file", { description: "Choose a valid .json file." });
     }
   }
 
@@ -173,6 +174,7 @@ function SecretForm({
         !expiry || Number.isFinite(Date.parse(expiry))
           ? null
           : "Choose a valid expiration date.",
+      ...customFieldErrors(data.customFields),
     };
     for (const f of template.fields) {
       const value = getField(data, f.key) ?? "";
@@ -339,6 +341,18 @@ function SecretForm({
           />
         ),
       )}
+
+      <CustomFieldsEditor
+        fields={data.customFields ?? []}
+        errors={errors}
+        onChange={(customFields, changed) => {
+          const before = data.customFields ?? [];
+          setData((d) => ({ ...d, customFields }));
+          // A removed row shifts the rest up, so clear every row's error; an edit clears only its own.
+          if (changed === undefined) before.forEach((_, i) => clear(`custom-${i}`));
+          else clear(`custom-${changed}`);
+        }}
+      />
 
       <TextareaField
         label={template.notesLabel}

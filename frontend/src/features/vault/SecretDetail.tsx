@@ -36,7 +36,7 @@ import { JsonSecretViewer } from './JsonSecretViewer';
 import { useDeleteSecret, useHistory, useLeaveShare, useToggleFavorite } from './hooks';
 import { ItemAvatar } from './ItemAvatar';
 import { ShareUsersDrawer } from './ShareDialog';
-import { getField, TEMPLATES, type FieldDef } from './secretTemplates';
+import { customFieldDefs, getField, TEMPLATES, type FieldDef } from './secretTemplates';
 import { can, PERMISSION_LABELS, relativeTime, safeHref, type DecryptedItem } from './vaultTypes';
 
 type Props = {
@@ -64,6 +64,7 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
   const canManage = can(item, 'MANAGE') && !item.decryptFailed;
   const { data } = item;
   const filled = template.fields.filter((f) => f.key !== 'json' && getField(data, f.key));
+  const custom = customFieldDefs(data);
   const jsonValue = item.type === 'JSON' ? getField(data, 'json') : undefined;
 
   function downloadJson() {
@@ -191,12 +192,21 @@ export function SecretDetail({ item, folderName, health, links, onEdit, onClosed
                 onCopy={() => copy(getField(data, field.key)!, field.label)}
               />
             ))}
+            {custom.map(({ value, ...field }) => (
+              <FieldRow
+                key={field.key}
+                field={field}
+                value={value}
+                hidden={field.secret === true && !canSeeSecrets}
+                onCopy={() => copy(value, field.label)}
+              />
+            ))}
             {data.notes && (
               <Row label={template.notesLabel}>
                 <p className="whitespace-pre-wrap break-words text-sm">{data.notes}</p>
               </Row>
             )}
-            {filled.length === 0 && !data.notes && <p className="text-sm text-muted-foreground">No details saved yet.</p>}
+            {filled.length === 0 && custom.length === 0 && !data.notes && <p className="text-sm text-muted-foreground">No details saved yet.</p>}
           </dl>
         )}
         {showHistory && <HistoryList item={item} />}

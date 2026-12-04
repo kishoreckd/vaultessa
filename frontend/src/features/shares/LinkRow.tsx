@@ -32,6 +32,7 @@ import {
   buildLink,
   readOwnerSecret,
   STATUS_LABEL,
+  timingError,
   timingFor,
   useReopenShareLink,
   useRevokeShareLink,
@@ -207,11 +208,12 @@ function ReopenDialog({
   });
 
   async function onConfirm() {
+    if (timingError(timing)) return; // the field shows the problem inline
     const result = await reopen.mutateAsync({
       link,
       item,
       sharedBy: account?.name ?? 'A Vaultessa user',
-      timing: timingFor(timing.mode, timing.duration, timing.viewLimit),
+      timing: timingFor(timing),
     });
     onOpenChange(false);
     toast.success('Link re-opened', {
@@ -238,7 +240,7 @@ function ReopenDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={onConfirm} disabled={reopen.isPending}>
+          <Button onClick={onConfirm} disabled={reopen.isPending || !!timingError(timing)}>
             {reopen.isPending ? <LoaderCircle className="animate-spin" /> : <RotateCcw />} Re-open link
           </Button>
         </DialogFooter>

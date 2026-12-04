@@ -13,7 +13,7 @@ import { useVaultItems } from '../vault/hooks';
 import type { DecryptedFolder } from '../vault/vaultTypes';
 import { CreatedView, type Created } from './ShareLinkDrawer';
 import { DEFAULT_TIMING, LinkTimingFields, type LinkTimingValue } from './LinkTimingFields';
-import { emailDomain, timingFor, useCreateFolderShareLink, useExternalShares } from './hooks';
+import { emailDomain, timingError, timingFor, useCreateFolderShareLink, useExternalShares } from './hooks';
 import { LinkRow } from './LinkRow';
 
 export function FolderLinkPanel({
@@ -54,12 +54,14 @@ export function FolderLinkPanel({
       return setError('Use an access code of at least 6 characters.');
     if (!selected.length || selected.length > 1000) return setError('Choose between 1 and 1,000 items.');
     if (outside && !outsideAck) return setError('Confirm sharing outside your organisation.');
+    const timingProblem = timingError(timing);
+    if (timingProblem) return setError(timingProblem);
     try {
       const result = await create.mutateAsync({
         folder,
         items: selected,
         sharedBy: account?.name ?? 'A Vaultessa user',
-        timing: timingFor(timing.mode, timing.duration, timing.viewLimit),
+        timing: timingFor(timing),
         recipientEmail: recipient.trim() || undefined,
         accessCode: useCode ? code : undefined,
       });

@@ -33,7 +33,8 @@ import { emailError } from '@/lib/validation';
 import { useSession } from '@/stores/session';
 import { relativeTime, type DecryptedItem } from '../vault/vaultTypes';
 import {
-  DURATIONS,
+  timingError,
+  timingSummary,
   emailDomain,
   shareableFields,
   timingFor,
@@ -169,21 +170,20 @@ function ShareLinkForm({
     if (outside && !outsideAck)
       return setFormError('Confirm that you want to share outside your organisation.');
     if (fieldKeys.length === 0) return setFormError('Choose at least one field to share.');
+    const timingProblem = timingError(timing);
+    if (timingProblem) return setFormError(timingProblem);
 
     const result = await createLink.mutateAsync({
       item,
       fieldKeys,
       sharedBy: account?.name ?? 'A Vaultessa user',
       message: message.trim() || undefined,
-      timing: timingFor(timing.mode, timing.duration, timing.viewLimit),
+      timing: timingFor(timing),
       accessCode: useCode ? code : undefined,
       recipientEmail: recipient.trim() || undefined,
     });
     toast.success('Secure link created', {
-      description:
-        timing.mode === 'once'
-          ? 'It can be opened once.'
-          : `It works for ${DURATIONS.find((d) => d.value === timing.duration)!.label}.`,
+      description: timing.mode === 'once' ? 'It can be opened once.' : `It works ${timingSummary(timing)}.`,
     });
     onCreated({ ...result, code: useCode ? code : undefined, recipient: recipient.trim() || undefined });
   }

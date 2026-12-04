@@ -91,7 +91,25 @@ export function cleanPayload(data: SecretPayload): SecretPayload {
     Object.entries(data.fields ?? {}).filter(([, v]) => v !== ""),
   );
   if (Object.keys(fields).length) out.fields = fields;
+  const custom = (data.customFields ?? [])
+    .map((f) => ({ label: f.label.trim(), value: f.value, ...(f.hidden ? { hidden: true } : {}) }))
+    .filter((f) => f.label || f.value);
+  if (custom.length) out.customFields = custom;
   return out;
+}
+
+/** Custom fields shaped like template fields, so the detail view and share links can reuse them. */
+export function customFieldDefs(data: SecretPayload): Array<FieldDef & { value: string }> {
+  return (data.customFields ?? [])
+    .filter((f) => f.value)
+    .map((f, i) => ({
+      key: `custom:${i}`,
+      label: f.label || "Untitled field",
+      secret: f.hidden,
+      mono: f.hidden,
+      multiline: !f.hidden && f.value.includes("\n"),
+      value: f.value,
+    }));
 }
 
 const masked = (value?: string) =>
