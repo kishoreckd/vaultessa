@@ -28,7 +28,6 @@ export function ExpirationPicker({ id, value, onChange, error }: Props) {
     onChange(date ? expirationIsoForDate(date) : null);
     if (date) setOpen(false);
   };
-
   return (
     <div className="grid gap-2">
       <div className="flex gap-2">
